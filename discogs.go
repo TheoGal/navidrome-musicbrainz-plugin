@@ -102,18 +102,14 @@ func discogsID(id, name, mbid string) (string, error) {
 	if mbid == "" {
 		key = "discogs-artist:" + id
 	}
-	if v, ok, err := host.KVStoreGet(key); err == nil && ok {
-		return string(v), nil
-	}
-	var did string
-	var err error
-	if mbid != "" {
-		did, err = discogsLink(mbid)
-	} else {
-		did, err = discogsMatch(id, name)
-	}
-	if err != nil {
-		return "", err
+	did, fresh, err := lookup(key, func() (string, error) {
+		if mbid != "" {
+			return discogsLink(mbid)
+		}
+		return discogsMatch(id, name)
+	})
+	if err != nil || !fresh {
+		return did, err
 	}
 	ttl := linkTTL
 	if did == "" {

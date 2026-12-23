@@ -76,20 +76,23 @@ func resolveAlbum(name, artist, release string) (string, error) {
 	if release != "" {
 		key = "release:" + release
 	}
-	if v, ok, err := host.KVStoreGet(key); err == nil && ok {
-		return string(v), nil
-	}
-	group, why, err := "", "", error(nil)
-	if release != "" {
-		group, err = groupOfRelease(release)
-		why = "from its tagged release ID"
-	}
-	if err == nil && group == "" {
-		group, why, err = findAlbum(name, artist)
-	}
+	why := ""
+	group, fresh, err := lookup(key, func() (found string, err error) {
+		if release != "" {
+			why = "from its tagged release ID"
+			if found, err = groupOfRelease(release); err != nil || found != "" {
+				return
+			}
+		}
+		found, why, err = findAlbum(name, artist)
+		return
+	})
 	if err != nil {
 		logf(pdk.LogDebug, "MusicBrainz lookup for album %s by %s did not finish: %v", name, artist, err)
 		return "", err
+	}
+	if !fresh {
+		return group, nil
 	}
 	if group == "" {
 		logf(pdk.LogInfo, "No MusicBrainz match for album %s by %s: %s", name, artist, why)

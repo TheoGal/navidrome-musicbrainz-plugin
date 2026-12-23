@@ -6,6 +6,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -37,15 +38,17 @@ var (
 var version = "dev"
 
 const (
-	siteURL     = "https://musicbrainz.org" // for links shown to the user
-	day         = int64(24 * 60 * 60)
-	missTTL     = 14 * day // how long "not found" is remembered
-	linkTTL     = 60 * day
-	slotMs      = 1100 // MusicBrainz allows one request per second
-	maxWaitMs   = 6000
-	maxTitles   = 15
-	imageWidth  = 960 // one of the standard Wikimedia thumbnail sizes
-	fanartWidth = 1000
+	siteURL      = "https://musicbrainz.org" // for links shown to the user
+	day          = int64(24 * 60 * 60)
+	missTTL      = 14 * day // how long "not found" is remembered
+	linkTTL      = 60 * day
+	slotMs       = 1300 // MusicBrainz allows one request per second, measured on their side
+	maxTries     = 5
+	maxRetryWait = 3 // seconds
+	maxWaitMs    = 6000
+	maxTitles    = 15
+	imageWidth   = 960 // one of the standard Wikimedia thumbnail sizes
+	fanartWidth  = 1000
 )
 
 // kind says how a MusicBrainz entity is called there and on Wikidata.
@@ -162,14 +165,17 @@ func resolve(id, name, tagged string) (string, error) {
 	if tagged != "" {
 		return tagged, nil
 	}
-	key := "artist:" + id
-	if v, ok, err := host.KVStoreGet(key); err == nil && ok {
-		return string(v), nil
-	}
-	mbid, why, err := findArtist(id, name)
+	key, why := "artist:"+id, ""
+	mbid, fresh, err := lookup(key, func() (found string, err error) {
+		found, why, err = findArtist(id, name)
+		return
+	})
 	if err != nil {
 		logf(pdk.LogDebug, "MusicBrainz lookup for %s did not finish: %v", name, err)
 		return "", err
+	}
+	if !fresh {
+		return mbid, nil
 	}
 	if mbid == "" {
 		logf(pdk.LogInfo, "No MusicBrainz match for %s: %s", name, why)
@@ -182,6 +188,27 @@ func resolve(id, name, tagged string) (string, error) {
 		logf(pdk.LogWarn, "Could not save the match for %s: %v", name, err)
 	}
 	return mbid, nil
+}
+
+var (
+	errSaved  = errors.New("saved by a parallel call")
+	lookupKey string // the lookup in progress. Every plugin call has its own copy of this
+)
+
+// lookup returns the saved value of key, or what find returns for it, with fresh set to true. Navidrome
+// asks for the image and biography at once, so another call can save the value while find waits.
+func lookup(key string, find func() (string, error)) (value string, fresh bool, err error) {
+	if v, ok, err := host.KVStoreGet(key); err == nil && ok {
+		return string(v), false, nil
+	}
+	lookupKey = key
+	value, err = find()
+	lookupKey = ""
+	if errors.Is(err, errSaved) {
+		v, _, err := host.KVStoreGet(key)
+		return string(v), false, err
+	}
+	return value, true, err
 }
 
 func override(name string) string {
@@ -490,9 +517,21 @@ func musicbrainzLinks(k kind, mbid, linkType string) ([]string, error) {
 // MusicBrainz ID property, then from the links on the MusicBrainz page.
 func wikidataID(k kind, mbid string) (string, error) {
 	key := "wikidata:" + mbid
-	if v, ok, err := host.KVStoreGet(key); err == nil && ok {
-		return string(v), nil
+	qid, fresh, err := lookup(key, func() (string, error) { return findWikidata(k, mbid) })
+	if err != nil || !fresh {
+		return qid, err
 	}
+	ttl := linkTTL
+	if qid == "" {
+		ttl = missTTL
+	}
+	if err := host.KVStoreSetWithTTL(key, []byte(qid), ttl); err != nil {
+		logf(pdk.LogWarn, "Could not save the Wikidata link: %v", err)
+	}
+	return qid, nil
+}
+
+func findWikidata(k kind, mbid string) (string, error) {
 	var res struct {
 		Query struct {
 			Search []struct {
@@ -505,26 +544,14 @@ func wikidataID(k kind, mbid string) (string, error) {
 	if _, err := getJSON(wikidataURL+"/w/api.php?"+params.Encode(), &res); err != nil {
 		return "", err
 	}
-	qid := ""
 	if len(res.Query.Search) > 0 {
-		qid = res.Query.Search[0].Title
-	} else {
-		links, err := musicbrainzLinks(k, mbid, "wikidata")
-		if err != nil {
-			return "", err
-		}
-		if len(links) > 0 {
-			qid = links[0][strings.LastIndexByte(links[0], '/')+1:]
-		}
+		return res.Query.Search[0].Title, nil
 	}
-	ttl := linkTTL
-	if qid == "" {
-		ttl = missTTL
+	links, err := musicbrainzLinks(k, mbid, "wikidata")
+	if err != nil || len(links) == 0 {
+		return "", err
 	}
-	if err := host.KVStoreSetWithTTL(key, []byte(qid), ttl); err != nil {
-		logf(pdk.LogWarn, "Could not save the Wikidata link: %v", err)
-	}
-	return qid, nil
+	return links[0][strings.LastIndexByte(links[0], '/')+1:], nil
 }
 
 func wikidataImage(mbid string) (string, error) {
@@ -630,30 +657,61 @@ func wikipediaText(k kind, mbid string) (string, error) {
 // --- HTTP ---
 
 func musicbrainz(path string, params url.Values, out any) (bool, error) {
-	if err := waitForSlot(); err != nil {
-		return false, err
-	}
 	params.Set("fmt", "json")
-	return getJSON(musicbrainzURL+"/ws/2/"+path+"?"+params.Encode(), out)
+	address := musicbrainzURL + "/ws/2/" + path + "?" + params.Encode()
+	for try := 1; ; try++ {
+		waited, err := waitForSlot()
+		if err != nil {
+			return false, err
+		}
+		if waited && lookupKey != "" {
+			if saved, _ := host.KVStoreHas(lookupKey); saved {
+				return false, errSaved
+			}
+		}
+		found, err := getJSON(address, out)
+		secs := retrySeconds(err)
+		if secs == 0 {
+			return found, err
+		}
+		if try == maxTries || secs > maxRetryWait {
+			logf(pdk.LogWarn, "MusicBrainz is busy, this lookup will be tried again later")
+			return false, retryLater(max(secs, 15))
+		}
+		// It often refuses a single request and takes the next one. Parallel calls wait as well.
+		next, _, _ := host.CacheGetInt("mb-slot")
+		if err := host.CacheSetInt("mb-slot", max(next, time.Now().UnixMilli()+secs*1000+200), 60); err != nil {
+			return false, err
+		}
+	}
 }
 
 // waitForSlot keeps requests to MusicBrainz at least slotMs apart, across parallel plugin calls.
 // Navidrome gives plugins a real clock but a sleep that returns at once, so it has to poll the clock.
-func waitForSlot() error {
+func waitForSlot() (waited bool, err error) {
 	now := time.Now().UnixMilli()
 	next, _, _ := host.CacheGetInt("mb-slot")
 	if next < now {
 		next = now
 	}
 	if wait := next - now; wait > maxWaitMs {
-		return retryLater(wait/1000 + 1)
+		return false, retryLater(wait/1000 + 1)
 	}
 	if err := host.CacheSetInt("mb-slot", next+slotMs, 60); err != nil {
-		return err
+		return false, err
 	}
 	for time.Now().UnixMilli() < next {
 	}
-	return nil
+	return next > now, nil
+}
+
+// retrySeconds returns the wait that a "retry later" error asks for, or 0 for any other error.
+func retrySeconds(err error) int64 {
+	var secs int64
+	if err != nil {
+		_, _ = fmt.Sscanf(err.Error(), "agent(retry_later:%d)", &secs)
+	}
+	return secs
 }
 
 func retryLater(seconds int64) error {
