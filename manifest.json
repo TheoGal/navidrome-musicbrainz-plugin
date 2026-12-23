@@ -16,7 +16,8 @@
         "archive.org",
         "*.archive.org",
         "api.listenbrainz.org",
-        "labs.api.listenbrainz.org"
+        "labs.api.listenbrainz.org",
+        "api.discogs.com"
       ]
     },
     "users": {
@@ -46,6 +47,11 @@
           "type": "string",
           "title": "ListenBrainz token",
           "description": "Needed for top songs. Free, from listenbrainz.org/settings after signing in"
+        },
+        "discogs_token": {
+          "type": "string",
+          "title": "Discogs token",
+          "description": "Optional. With a token, Discogs fills in images, biographies and covers that the other sources don't have"
         },
         "languages": {
           "type": "string",
@@ -89,6 +95,10 @@
         {
           "type": "Control",
           "scope": "#/properties/listenbrainz_token"
+        },
+        {
+          "type": "Control",
+          "scope": "#/properties/discogs_token"
         },
         {
           "type": "Control",

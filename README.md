@@ -4,11 +4,14 @@ A metadata agent that works without MusicBrainz tags. It finds your artists and 
 
 | Data | Source |
 |---|---|
-| Artist images | fanart.tv (with a free key), Wikimedia |
-| Artist bios, album descriptions | Wikipedia |
-| Album covers | Cover Art Archive |
+| Artist images | fanart.tv (with a free key), Wikimedia, Discogs (with a free token) |
+| Artist bios | Wikipedia, Discogs (with a free token) |
+| Album descriptions | Wikipedia |
+| Album covers | Cover Art Archive, Discogs (with a free token) |
 | Similar artists | ListenBrainz |
 | Top songs | ListenBrainz (needs a free token) |
+
+Discogs is only asked when the sources before it have nothing. It helps most with underground and electronic music, also for artists that aren't on MusicBrainz.
 
 If a match isn't clear, it returns nothing instead of guessing.
 
@@ -34,6 +37,7 @@ navidrome artwork reprocess --kind ar --source absent -c /etc/navidrome/navidrom
 
 - **fanart.tv API key**: optional, from [fanart.tv](https://fanart.tv/get-an-api-key/)
 - **ListenBrainz token**: needed for top songs, from [your ListenBrainz settings](https://listenbrainz.org/settings/)
+- **Discogs token**: optional, use "Generate new token" in [your Discogs developer settings](https://www.discogs.com/settings/developers)
 - **Languages**: Wikipedia languages in order of preference, for example `el,en`
 - **Manual artist matches**: the right MusicBrainz ID for an artist that was matched wrong or not at all
 
@@ -51,3 +55,5 @@ Needs Go, [TinyGo](https://tinygo.org/) and zip. `make build` creates `dist/musi
 ## License
 
 GPL-3.0. Not affiliated with MusicBrainz, ListenBrainz or Navidrome.
+
+This application uses Discogs' API but is not affiliated with, sponsored or endorsed by Discogs. "Discogs" is a trademark of Zink Media, LLC.

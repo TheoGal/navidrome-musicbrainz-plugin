@@ -30,6 +30,7 @@ var (
 	coverURL        = "https://coverartarchive.org"
 	listenbrainzURL = "https://api.listenbrainz.org"
 	labsURL         = "https://labs.api.listenbrainz.org"
+	discogsURL      = "https://api.discogs.com"
 )
 
 // version is set by the build.
@@ -91,32 +92,59 @@ func (*agent) GetArtistURL(in metadata.ArtistRequest) (*metadata.ArtistURLRespon
 
 func (*agent) GetArtistImages(in metadata.ArtistRequest) (*metadata.ArtistImagesResponse, error) {
 	mbid, err := resolve(in.ID, in.Name, in.MBID)
-	if err != nil || mbid == "" {
+	if err != nil {
 		return nil, err
+	}
+	images, err := artistImages(in.Name, mbid)
+	if len(images) == 0 {
+		more, discogsErr := discogsImage(in.ID, in.Name, mbid)
+		if discogsErr != nil {
+			err = discogsErr
+		}
+		images = more
+	}
+	if len(images) == 0 {
+		return nil, err // nil after a real miss, so that only failures are retried
+	}
+	return &metadata.ArtistImagesResponse{Images: images}, nil
+}
+
+// artistImages looks on fanart.tv, then on Wikimedia.
+func artistImages(name, mbid string) ([]metadata.ImageInfo, error) {
+	if mbid == "" {
+		return nil, nil
 	}
 	images, err := fanartImages(mbid)
 	if err != nil {
-		logf(pdk.LogWarn, "fanart.tv failed for %s: %v", in.Name, err)
+		logf(pdk.LogWarn, "fanart.tv failed for %s: %v", name, err)
 	}
 	if len(images) > 0 {
-		return &metadata.ArtistImagesResponse{Images: images}, nil
+		return images, nil
 	}
 	img, wdErr := wikidataImage(mbid)
 	if wdErr != nil {
 		return nil, wdErr
 	}
 	if img == "" {
-		return nil, err // a fanart.tv failure is retried, a real miss is not
+		return nil, err
 	}
-	return &metadata.ArtistImagesResponse{Images: []metadata.ImageInfo{{URL: img, Size: imageWidth}}}, nil
+	return []metadata.ImageInfo{{URL: img, Size: imageWidth}}, nil
 }
 
 func (*agent) GetArtistBiography(in metadata.ArtistRequest) (*metadata.ArtistBiographyResponse, error) {
 	mbid, err := resolve(in.ID, in.Name, in.MBID)
-	if err != nil || mbid == "" {
+	if err != nil {
 		return nil, err
 	}
-	bio, err := wikipediaText(artists, mbid)
+	bio := ""
+	if mbid != "" {
+		if bio, err = wikipediaText(artists, mbid); err != nil {
+			return nil, err
+		}
+	}
+	if bio == "" {
+		bio, err = discogsBio(in.ID, in.Name, mbid)
+	}
 	if err != nil || bio == "" {
 		return nil, err
 	}
@@ -436,6 +464,28 @@ func fanartImages(mbid string) ([]metadata.ImageInfo, error) {
 	return []metadata.ImageInfo{{URL: best, Size: fanartWidth}}, nil
 }
 
+// musicbrainzLinks returns the links of one type on a MusicBrainz page.
+func musicbrainzLinks(k kind, mbid, linkType string) ([]string, error) {
+	var res struct {
+		Relations []struct {
+			Type string `json:"type"`
+			URL  struct {
+				Resource string `json:"resource"`
+			} `json:"url"`
+		} `json:"relations"`
+	}
+	if _, err := musicbrainz(k.entity+"/"+mbid, url.Values{"inc": {"url-rels"}}, &res); err != nil {
+		return nil, err
+	}
+	var links []string
+	for _, r := range res.Relations {
+		if r.Type == linkType {
+			links = append(links, r.URL.Resource)
+		}
+	}
+	return links, nil
+}
+
 // wikidataID finds the Wikidata item for a MusicBrainz artist or album, first from Wikidata's own
 // MusicBrainz ID property, then from the links on the MusicBrainz page.
 func wikidataID(k kind, mbid string) (string, error) {
@@ -459,22 +509,12 @@ func wikidataID(k kind, mbid string) (string, error) {
 	if len(res.Query.Search) > 0 {
 		qid = res.Query.Search[0].Title
 	} else {
-		var artist struct {
-			Relations []struct {
-				Type string `json:"type"`
-				URL  struct {
-					Resource string `json:"resource"`
-				} `json:"url"`
-			} `json:"relations"`
-		}
-		if _, err := musicbrainz(k.entity+"/"+mbid, url.Values{"inc": {"url-rels"}}, &artist); err != nil {
+		links, err := musicbrainzLinks(k, mbid, "wikidata")
+		if err != nil {
 			return "", err
 		}
-		for _, r := range artist.Relations {
-			if r.Type == "wikidata" {
-				qid = r.URL.Resource[strings.LastIndexByte(r.URL.Resource, '/')+1:]
-				break
-			}
+		if len(links) > 0 {
+			qid = links[0][strings.LastIndexByte(links[0], '/')+1:]
 		}
 	}
 	ttl := linkTTL
@@ -634,6 +674,9 @@ func getJSON(address string, out any) (bool, error) {
 			headers["Authorization"] = "Token " + t
 		}
 	}
+	if strings.HasPrefix(address, discogsURL+"/") {
+		headers["Authorization"] = "Discogs token=" + discogsToken()
+	}
 	resp, err := host.HTTPSend(host.HTTPRequest{Method: "GET", URL: address, TimeoutMs: timeout, Headers: headers})
 	if err != nil {
 		return false, fmt.Errorf("%s: request failed", where)
@@ -646,6 +689,10 @@ func getJSON(address string, out any) (bool, error) {
 		return true, nil
 	case 404:
 		return false, nil
+	case 401:
+		if strings.HasPrefix(address, discogsURL+"/") {
+			return false, errDiscogsToken
+		}
 	case 429, 503:
 		// "Retry later" pauses the whole agent, which only makes sense for the sites everything needs.
 		if !strings.HasPrefix(address, musicbrainzURL+"/ws/") && !strings.HasPrefix(address, wikidataURL) {

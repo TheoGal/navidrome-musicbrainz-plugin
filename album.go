@@ -47,11 +47,21 @@ func (*agent) GetAlbumImages(in metadata.AlbumRequest) (*metadata.AlbumImagesRes
 		}
 	}
 	group, err := resolveAlbum(in.Name, in.Artist, in.MBID)
-	if err != nil || group == "" {
+	if err != nil {
 		return nil, err
 	}
-	images, err := coverArt("release-group/" + group)
-	if err != nil || len(images) == 0 {
+	var images []metadata.ImageInfo
+	if group != "" {
+		images, err = coverArt("release-group/" + group)
+	}
+	if len(images) == 0 {
+		more, discogsErr := discogsCover(in.Name, in.Artist)
+		if discogsErr != nil {
+			err = discogsErr
+		}
+		images = more
+	}
+	if len(images) == 0 {
 		return nil, err
 	}
 	return &metadata.AlbumImagesResponse{Images: images}, nil
