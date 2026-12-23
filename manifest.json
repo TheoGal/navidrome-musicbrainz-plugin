@@ -1,0 +1,120 @@
+{
+  "name": "MusicBrainz",
+  "author": "TheoGal",
+  "version": "0.0.0-dev",
+  "description": "Artist and album images, texts, similar artists and top songs, matched through MusicBrainz",
+  "website": "https://github.com/TheoGal/navidrome-musicbrainz-plugin",
+  "permissions": {
+    "http": {
+      "reason": "To look up artists and albums, and their images and texts",
+      "requiredHosts": [
+        "musicbrainz.org",
+        "www.wikidata.org",
+        "*.wikipedia.org",
+        "webservice.fanart.tv",
+        "coverartarchive.org",
+        "archive.org",
+        "*.archive.org",
+        "api.listenbrainz.org",
+        "labs.api.listenbrainz.org"
+      ]
+    },
+    "users": {
+      "reason": "Library lookups have to run as a Navidrome user"
+    },
+    "subsonicapi": {
+      "reason": "To read the album and song titles in your library"
+    },
+    "kvstore": {
+      "reason": "To remember the MusicBrainz matches",
+      "maxSize": "20MB"
+    },
+    "cache": {
+      "reason": "To keep MusicBrainz requests one second apart"
+    }
+  },
+  "config": {
+    "schema": {
+      "type": "object",
+      "properties": {
+        "fanart_api_key": {
+          "type": "string",
+          "title": "fanart.tv API key",
+          "description": "Optional. With a key, fanart.tv images are tried before Wikimedia ones"
+        },
+        "listenbrainz_token": {
+          "type": "string",
+          "title": "ListenBrainz token",
+          "description": "Needed for top songs. Free, from listenbrainz.org/settings after signing in"
+        },
+        "languages": {
+          "type": "string",
+          "title": "Biography and album description languages",
+          "description": "Wikipedia language codes in order of preference, separated by commas. Example: en,el",
+          "default": "en"
+        },
+        "overrides": {
+          "type": "array",
+          "title": "Manual artist matches",
+          "description": "Use these to correct a wrong or missing match",
+          "items": {
+            "type": "object",
+            "properties": {
+              "artist": {
+                "type": "string",
+                "title": "Artist name",
+                "minLength": 1
+              },
+              "mbid": {
+                "type": "string",
+                "title": "MusicBrainz artist ID",
+                "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+              }
+            },
+            "required": [
+              "artist",
+              "mbid"
+            ]
+          }
+        }
+      }
+    },
+    "uiSchema": {
+      "type": "VerticalLayout",
+      "elements": [
+        {
+          "type": "Control",
+          "scope": "#/properties/fanart_api_key"
+        },
+        {
+          "type": "Control",
+          "scope": "#/properties/listenbrainz_token"
+        },
+        {
+          "type": "Control",
+          "scope": "#/properties/languages"
+        },
+        {
+          "type": "Control",
+          "scope": "#/properties/overrides",
+          "options": {
+            "elementLabelProp": "artist",
+            "detail": {
+              "type": "HorizontalLayout",
+              "elements": [
+                {
+                  "type": "Control",
+                  "scope": "#/properties/artist"
+                },
+                {
+                  "type": "Control",
+                  "scope": "#/properties/mbid"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  }
+}
