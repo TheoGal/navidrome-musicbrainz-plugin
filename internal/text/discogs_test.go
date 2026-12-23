@@ -12,7 +12,7 @@ func TestDiscogs(t *testing.T) {
 	}
 	got := Discogs(profile, "https://www.discogs.com/artist/1", map[string]string{"12": "Regis"})
 	want := `UK techno producer, half of British Murder Boys with Regis.<br/><br/>Runs Counterbalance. See his site &amp; more.` +
-		`<br/><br/>Data provided by <a href="https://www.discogs.com/artist/1">Discogs</a>`
+		`<br/><br/>Data provided by <a href="https://www.discogs.com/artist/1">Discogs</a>.`
 	if got != want {
 		t.Errorf("got %s", got)
 	}

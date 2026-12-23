@@ -56,4 +56,6 @@ Needs Go, [TinyGo](https://tinygo.org/) and zip. `make build` creates `dist/musi
 
 GPL-3.0. Not affiliated with MusicBrainz, ListenBrainz or Navidrome.
 
+Texts from Wikipedia are available under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+
 This application uses Discogs' API but is not affiliated with, sponsored or endorsed by Discogs. "Discogs" is a trademark of Zink Media, LLC.

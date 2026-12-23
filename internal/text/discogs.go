@@ -64,5 +64,5 @@ func Discogs(profile, page string, names map[string]string) string {
 		return ""
 	}
 	return strings.Join(paragraphs, "<br/><br/>") +
-		`<br/><br/>Data provided by <a href="` + html.EscapeString(page) + `">Discogs</a>`
+		`<br/><br/>Data provided by <a href="` + html.EscapeString(page) + `">Discogs</a>.`
 }

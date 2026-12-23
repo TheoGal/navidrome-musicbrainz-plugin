@@ -21,5 +21,5 @@ func Wikipedia(extract, site, title string) string {
 	}
 	page := site + "/wiki/" + url.PathEscape(strings.ReplaceAll(title, " ", "_"))
 	return strings.Join(paragraphs, "<br/><br/>") +
-		`<br/><br/>Source: <a href="` + html.EscapeString(page) + `">Wikipedia</a> (CC BY-SA 4.0)`
+		`<br/><br/>Source: <a href="` + html.EscapeString(page) + `">Wikipedia</a>`
 }
