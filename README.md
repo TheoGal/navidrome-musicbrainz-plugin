@@ -1,4 +1,6 @@
-# MusicBrainz plugin for Navidrome
+<p align="center"><img src="docs/icon.svg" alt="MusicBrainz plugin icon" width="128"></p>
+
+<h1 align="center">MusicBrainz plugin for Navidrome</h1>
 
 A metadata agent that works without MusicBrainz tags. It finds your artists and albums on MusicBrainz by comparing names and album titles, then gets:
 
