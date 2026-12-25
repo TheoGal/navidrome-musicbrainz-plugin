@@ -2,6 +2,8 @@
 
 <h1 align="center">MusicBrainz plugin for Navidrome</h1>
 
+> Vibe-coded: this plugin was written with AI (Claude), tested and directed by me.
+
 A metadata agent that works without MusicBrainz tags. It finds your artists and albums on MusicBrainz by comparing names and album titles, then gets:
 
 | Data | Source |
